@@ -8,28 +8,92 @@
 
 #include <string.h>
 #include <stdlib.h>
-#include <string.h>
 #include <stdio.h>
-
 #include <fcntl.h>
-
 #include "parser.h"
 #include "processus.h"
+#include <ctype.h>
+#include <unistd.h> // Pour pipe()
 
 /** @brief Fonction de suppression des espaces inutiles au début et à la fin d'une chaîne de caractères.
  * @param str Chaîne de caractères à traiter.
  * @return int 0 en cas de succès, -1 en cas d'erreur.
  */
-int trim(char* str) {
 
+// OK
+int trim(char *str)
+{
+    if (str == NULL)
+        return -1;
+
+    char *start = str;
+    char *end;
+
+    // Avancer start jusqu'au premier caractère non blanc
+    while (*start && isspace((unsigned char)*start))
+    {
+        start++;
+    }
+
+    if (*start == '\0')
+    {
+        str[0] = '\0';
+        return 0;
+    }
+
+    // Positionner end sur le dernier caractère non blanc
+    end = start + strlen(start) - 1;
+    while (end > start && isspace((unsigned char)*end))
+    {
+        *end = '\0'; // Remplacer l'espace par '\0'
+        end--;       // On recule
+    }
+
+    // Déplacer le contenu trimé vers le début de la chaine
+    if (start != str)
+    {
+        memmove(str, start, strlen(start) + 1); // +1 pour copier '\0' aussi
+    }
+
+    return 0;
 }
 
 /** @brief Fonction de nettoyage d'une chaîne de caractères en supprimant les doublons d'espaces.
  * @param str Chaîne de caractères à nettoyer.
  * @return int 0 en cas de succès, -1 en cas d'erreur.
  */
-int clean(char* str) {
 
+// OK
+int clean(char *str)
+{
+    if (str == NULL)
+        return -1;
+
+    char *src = str;
+    char *dst = str;
+    int space_found = 0;
+
+    while (*src)
+    {
+        if (isspace((unsigned char)*src))
+        {
+            if (space_found == 0)
+            {                    // Si on n'a pas encore touver un espace
+                space_found = 1; // On marque qu'on a trouver un espace
+                *dst = *src;     // On copie l'espace pour le garder
+                dst++;           // On avance dst
+            } // Si on a déjà trouver un espace, on avance src sans copier dans dst
+        }
+        else
+        {
+            *dst = *src;     // On copie le caractère non espace
+            dst++;           // On avance dst
+            space_found = 0; // On remet à zero le marqueur d'espace
+        }
+        src++; // On avance src
+    }
+    *dst = '\0'; // On termine la chaine
+    return 0;
 }
 
 /** @brief Fonction d'ajout de caractères d'espacement autour de tous les caractères de la chaîne *s* présents dans *str*.
@@ -40,8 +104,60 @@ int clean(char* str) {
  * @details Cette fonction ajoute un espace avant et après chaque occurrence d'un caractère de *s* dans *str*.
  *    Si l'ajout d'espaces dépasse la taille maximale *max*, la fonction retourne -1.
  */
-int separate_s(char* str, char* s, size_t max) {
 
+// OK
+int separate_s(char *str, char *s, size_t max)
+{
+    if (str == NULL || s == NULL)
+        return -1;
+
+    size_t len = strlen(str);
+    if (len == 0)
+        return 0;
+
+    // Compter combien d'espaces supplémentaires seront nécessaires
+    size_t extra_spaces = 0;
+    for (size_t i = 0; i < len; i++)
+    {
+        if (strchr(s, str[i]))
+        {
+            extra_spaces += 2; // un avant + un après
+        }
+    }
+
+    // Vérification du dépassement de max
+    if (len + extra_spaces + 1 > max)
+        return -1; // +1 pour '\0'
+
+    // Préparer le décalage deuis la fin
+    size_t new_len = len + extra_spaces;
+    str[new_len] = '\0'; // Fin de la nouvelle chaine
+
+    size_t i = len - 1;     // Indice pour parcourir l'ancienne chaine depuis la fin
+    size_t j = new_len - 1; // Indice pour écrire dans la chaine finale depuis la fin
+
+    // Boucle principale pour déclarer et ajouter les espaces
+    while (1)
+    {
+        if (strchr(s, str[i]))
+        {
+            if (j < 2)
+                return -1;
+            str[j--] = ' ';
+            str[j--] = str[i];
+            str[j--] = ' ';
+        }
+        else
+        {
+            str[j] = str[i];
+            j--;
+        }
+
+        if (i == 0)
+            break; // Après traitement du premier caractère
+        i--;
+    }
+    return 0;
 }
 
 /** @brief Fonction de remplacement de toutes les occurrences de la sous-chaîne *s* par la sous-chaîne *t* dans la chaîne *str*.
@@ -53,8 +169,55 @@ int separate_s(char* str, char* s, size_t max) {
  * @details Cette fonction remplace toutes les occurrences de la sous-chaîne *s* par la sous-chaîne *t* dans la chaîne *str*.
  *    Si le remplacement dépasse la taille maximale *max*, la fonction retourne -1.
  */
-int replace(char* str, const char* s, const char* t, size_t max) {
 
+// OK
+int replace(char *str, const char *s, const char *t, size_t max)
+{
+    if (str == NULL || s == NULL || t == NULL)
+        return -1;
+    if (*s == '\0')
+        return 0; // Eviter la boucle infini si s == ""
+
+    size_t len_s = strlen(s);
+    size_t len_t = strlen(t);
+    size_t len_str = strlen(str);
+    int count = 0;
+    char *pos = str;
+    char *p = str;
+
+    while ((pos = strstr(p, s)))
+    {
+        count++;
+        p = pos + len_s;
+    }
+
+    if (len_str - count * len_s + count * len_t + 1 > max)
+        return -1;
+
+    char buffer[max];
+    buffer[0] = '\0';
+    p = str;
+
+    while ((pos = strstr(p, s)))
+    {
+        strncat(buffer, p, pos - p);
+        strncat(buffer, t, len_t);
+        p = pos + len_s;
+    }
+    strcat(buffer, p);
+    strncpy(str, buffer, max - 1);
+
+    size_t buf_len = strlen(buffer);
+    if (buf_len < max)
+    {
+        str[buf_len] = '\0';
+    }
+    else
+    {
+        str[max - 1] = '\0';
+    }
+
+    return 0;
 }
 
 /** @brief Fonction de substitution des variables d'environnement dans une chaîne de caractères.
@@ -65,8 +228,66 @@ int replace(char* str, const char* s, const char* t, size_t max) {
  *    Si une variable n'existe pas, elle est remplacée par une chaîne vide.
  *    Si le remplacement dépasse la taille maximale *max*, la fonction retourne -1.
  */
-int substenv(char* str, size_t max) {
 
+// OK
+int substenv(char *str, size_t max)
+{
+    if (str == NULL || max == 0)
+        return -1;
+
+    char tmp[4096];
+    size_t i = 0, j = 0;
+    size_t len = strlen(str);
+
+    while (i < len && str[i] != 0)
+    {
+        if (str[i] == '$')
+        {
+            i++;
+            char varname[128];
+            size_t k = 0;
+
+            if (str[i] == '{')
+            {
+                i++;
+                while (str[i] != '\0' && str[i] != '}' && k < sizeof(varname) - 1)
+                {
+                    varname[k++] = str[i++];
+                }
+                if (str[i] == '}')
+                    i++; // Sauter '}'
+            }
+            else
+            {
+                while ((isalnum((unsigned char)str[i]) || str[i] == '_') && k < sizeof(varname) - 1)
+                {
+                    varname[k++] = str[i++];
+                }
+            }
+            varname[k] = '\0';
+
+            const char *value = getenv(varname);
+            if (!value)
+                value = "";
+
+            size_t val_len = strlen(value);
+            if (j + val_len >= max - 1 || j + val_len >= sizeof(tmp) - 1)
+                return -1;
+
+            memcpy(&tmp[j], value, val_len);
+            j += val_len;
+        }
+        else
+        {
+            if (j + 1 >= max - 1 || j + 1 >= sizeof(tmp) - 1)
+                return -1;
+            tmp[j++] = str[i++];
+        }
+    }
+    tmp[j] = '\0';
+    strncpy(str, tmp, max - 1);
+    str[max - 1] = '\0';
+    return 0;
 }
 
 /** @brief Fonction de découpage d'une chaîne de caractères en tokens selon un séparateur.
@@ -79,8 +300,44 @@ int substenv(char* str, size_t max) {
  *    Les tokens extraits sont stockés dans le tableau *tokens*.
  *    Si le nombre de tokens dépasse la taille maximale *max*, la fonction retourne -1.
  */
-int strcut(char* str, char sep, char** tokens, size_t max) {
 
+// OK
+int strcut(char *str, char sep, char **tokens, size_t max)
+{
+    if (str == NULL || tokens == NULL || max == 0)
+        return -1;
+
+    size_t count = 0;        // Compteur de tokens
+    char *p = str;           // Pointeur pour parcourir la chaine
+    char *token_start = str; // Début du token actuel
+
+    while (*p)
+    {
+        if (*p == sep)
+        {
+            *p = '\0'; // On termine le token courant
+            if (count >= max - 1)
+            { // max-1 pour garder la place pour le NULL final dans le tableau
+                return -1;
+            }
+            tokens[count++] = token_start; // On stocke le token
+            token_start = p + 1;           // Le prochain token commence après le séparateur
+        }
+        p++;
+    }
+
+    // Ajouter le dernier token (meme si il est vide)
+    if (count < max - 1)
+    {
+        tokens[count++] = token_start;
+    }
+    else
+    {
+        return -1;
+    }
+    tokens[count] = NULL; // Marqueur de fin
+
+    return (int)count;
 }
 
 /** @brief Fonction d'analyse d'une ligne de commande.
@@ -93,34 +350,40 @@ int strcut(char* str, char sep, char** tokens, size_t max) {
  *    Les tokens sont ensuite utilisés pour remplir les structures processus_t et control_flow_t dans *cmdl*.
  *    Si la ligne dépasse la taille maximale ou si le nombre de commandes dépasse MAX_CMDS, la fonction retourne -1.
  *    Si une erreur est détectée, les descripteurs de fichiers ouverts sont fermés via close_fds(cmdl) avant de retourner -1.
-*/
-int parse_command_line(command_line_t* cmdl, const char* line) {
-    // !!! Attention code modifié par rapport à la première version
-    // Seules ces deux lignes sont modifiées (commentées)
+ */
+int parse_command_line(command_line_t *cmdl, const char *line)
+{
+    if (!cmdl || !line)
+        return -1;
+
     // Copie de la ligne de commande dans la structure
-    // strncpy(cmdl->command_line, line, MAX_CMD_LINE - 1);
-    // cmdl->command_line[MAX_CMD_LINE - 1] = '\0';
-    // !!!
+    strncpy(cmdl->command_line, line, MAX_CMD_LINE - 1);
+    cmdl->command_line[MAX_CMD_LINE - 1] = '\0';
 
     // Suppression des espaces inutiles au début et à la fin
-    if (trim(cmdl->command_line) != 0) {
+    if (trim(cmdl->command_line) != 0)
+    {
         return -1;
     }
     // Suppression des doublons d'espaces
-    if (clean(cmdl->command_line) != 0) {
+    if (clean(cmdl->command_line) != 0)
+    {
         return -1;
     }
     // Ajout d'espaces autour des caractères ;
-    if (separate_s(cmdl->command_line, ";", MAX_CMD_LINE) != 0) {
+    if (separate_s(cmdl->command_line, ";", MAX_CMD_LINE) != 0)
+    {
         return -1;
     }
     // Traitement des variables d'environnement
-    if (substenv(cmdl->command_line, MAX_CMD_LINE) != 0) {
+    if (substenv(cmdl->command_line, MAX_CMD_LINE) != 0)
+    {
         return -1;
     }
     // Découpage de la ligne en tokens
-    int num_tokens = strcut(cmdl->command_line, ' ', cmdl->tokens , MAX_CMD_LINE / 2 + 1);
-    if (num_tokens < 0) {
+    int num_tokens = strcut(cmdl->command_line, ' ', cmdl->tokens, MAX_CMD_LINE / 2 + 1);
+    if (num_tokens < 0)
+    {
         return -1;
     }
 
@@ -129,106 +392,332 @@ int parse_command_line(command_line_t* cmdl, const char* line) {
     // Index des arguments dans le processus courant
     int argv_index = 0;
     // Premier processus de la ligne de commande
-    processus_t* current_proc = add_processus(cmdl, UNCONDITIONAL);
+    processus_t *current_proc = add_processus(cmdl, UNCONDITIONAL);
 
-    while (cmdl->tokens[token_index] != NULL) {
-        // TODO : vérifier que le nombre de processus ne dépasse pas MAX_CMDS
-        //        Que le nombre d'arguments ne dépasse pas MAX_ARGS 
-        //        ...
-        char* token = cmdl->tokens[token_index];
-        if (strcmp(token, ";") == 0) {
+    if (!current_proc)
+        return -1;
+
+    if (cmdl->num_commands > MAX_CMDS)
+    {
+        close_fds(cmdl);
+        return -1;
+    }
+
+    while (cmdl->tokens[token_index] != NULL)
+    {
+        char *token = cmdl->tokens[token_index];
+
+        // NOT OK
+        if (strcmp(token, ";") == 0)
+        {
             // Fin d'une commande.
             // Si le ';' est le dernier token, on peut arrêter le parsing
-            if (cmdl->tokens[token_index + 1] == NULL) {
+            current_proc->argv[argv_index] = NULL; // Terminer argv
+            if (cmdl->tokens[token_index + 1] == NULL)
+            {
                 break;
             }
             // Sinon, on passe au processus suivant
             current_proc = add_processus(cmdl, UNCONDITIONAL);
+
+            if (!current_proc || cmdl->num_commands > MAX_CMDS)
+            {
+                close_fds(cmdl);
+                return -1;
+            }
             // On réinitialise l'index des arguments
             argv_index = 0;
             // On passe au token suivant
             token_index++;
             continue;
         }
-        if (strcmp(token, "<") == 0) {
+
+        // OK
+        if (strcmp(token, "<") == 0)
+        {
             // Redirection de l'entrée standard
             // Le token suivant doit être le fichier
             token_index++;
-            if (cmdl->tokens[token_index] == NULL) {
+            if (cmdl->tokens[token_index] == NULL)
+            {
                 fprintf(stderr, "Erreur de syntaxe: fichier attendu après '<'\n");
                 close_fds(cmdl);
                 return -1;
             }
             // Ouvrir le fichier en lecture
             int fd = open(cmdl->tokens[token_index], O_RDONLY);
-            if (fd < 0) {
+            if (fd < 0)
+            {
                 perror("open");
                 close_fds(cmdl);
                 return -1;
             }
-            current_proc->stdin_fd = fd;
+
             // Ajouter le descripteur à la liste des descripteurs ouverts
-            if (add_fd(cmdl, fd) != 0) {
+            if (add_fd(cmdl, fd) != 0)
+            {
                 close(fd);
                 close_fds(cmdl);
                 return -1;
             }
+
+            current_proc->stdin_fd = fd;
+
             // On passe au token suivant
             token_index++;
             continue;
         }
+
         // Traitement des autres opérateurs du shell (>, >>, 2>, |, &&, ||, ...)
-        if (strcmp(token, ">") == 0) {
+
+        // OK
+        if (strcmp(token, ">") == 0)
+        {
+            token_index++;
             // Ouvrir le fichier en écriture (O_WRONLY | O_CREAT | O_TRUNC)
+            if (cmdl->tokens[token_index] == NULL)
+            {
+                fprintf(stderr, "Erreur : fichier attendu après '>'\n");
+                close_fds(cmdl);
+                return -1;
+            }
+
+            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+            if (fd < 0)
+            {
+                perror("open");
+                close_fds(cmdl);
+                return -1;
+            }
+
             // Ajouter le descripteur à la liste des descripteurs ouverts
+            if (add_fd(cmdl, fd) != 0)
+            {
+                close(fd);
+                close_fds(cmdl);
+                return -1;
+            }
+
             // Affecter le descripteur au stdout_fd du processus courant
+            current_proc->stdout_fd = fd;
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, ">>") == 0) {
+        // OK
+        if (strcmp(token, ">>") == 0)
+        {
+            token_index++;
             // Ouvrir le fichier en écriture (O_WRONLY | O_CREAT | O_APPEND)
+            if (cmdl->tokens[token_index] == NULL)
+            {
+                fprintf(stderr, "Erreur : fichier attendu après '>>'\n");
+                close_fds(cmdl);
+                return -1;
+            }
+            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_APPEND, 0644);
+
+            if (fd < 0)
+            {
+                perror("open");
+                close_fds(cmdl);
+                return -1;
+            }
+
             // Ajouter le descripteur à la liste des descripteurs ouverts
+            if (add_fd(cmdl, fd) != 0)
+            {
+                close(fd);
+                close_fds(cmdl);
+                return -1;
+            }
+
             // Affecter le descripteur au stdout_fd du processus courant
+            current_proc->stdout_fd = fd;
+
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, "2>") == 0) {
+        // OK
+        if (strcmp(token, "2>") == 0)
+        {
             // Reprendre le même traitement que pour ">", mais pour stderr_fd
+            token_index++;
+            if (cmdl->tokens[token_index] == NULL)
+            {
+                fprintf(stderr, "Erreur : fichier attendu après '2>'\n");
+                close_fds(cmdl);
+                return -1;
+            }
+
+            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+            if (fd < 0)
+            {
+                perror("open");
+                close_fds(cmdl);
+                return -1;
+            }
+
+            if (add_fd(cmdl, fd) != 0)
+            {
+                close(fd);
+                close_fds(cmdl);
+                return -1;
+            }
+
+            current_proc->stderr_fd = fd;
+
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, "2>>") == 0) {
+        // OK
+        if (strcmp(token, "2>>") == 0)
+        {
             // Reprendre le même traitement que pour ">>", mais pour stderr_fd
+            token_index++;
+            if (cmdl->tokens[token_index] == NULL)
+            {
+                fprintf(stderr, "Erreur : fichier attendu après '2>>'\n");
+                close_fds(cmdl);
+                return -1;
+            }
+
+            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_APPEND, 0644);
+
+            if (fd < 0)
+            {
+                perror("open");
+                close_fds(cmdl);
+                return -1;
+            }
+
+            if (add_fd(cmdl, fd) != 0)
+            {
+                close(fd);
+                close_fds(cmdl);
+                return -1;
+            }
+
+            current_proc->stderr_fd = fd;
+
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, "|") == 0) {
+        // OK
+        if (strcmp(token, "|") == 0)
+        {
             // Pour la gestion du pipe, vous pourrez utiliser next_processus(cmdl) pour initialiser les descripteurs
             // des IOs standards de la structure processus_t courante et de la suivante.
             // next_processus(cmdl) retourne un pointeur vers le processus qui sera renvoyé par add_processus(cmdl, mode)
             // lors du prochain appel.
+
+            // Terminer argv du processus actuel
+            current_proc->argv[argv_index] = NULL;
+
+            // Créer un pipe
+            int pipefd[2];
+            if (pipe(pipefd) == -1)
+            {
+                perror("pipe");
+                close_fds(cmdl);
+                return -1;
+            }
+
+            // Ajouter les descripteurs à la liste des descripteurs ouverts
+            if (add_fd(cmdl, pipefd[0]) != 0 || add_fd(cmdl, pipefd[1]) != 0)
+            {
+                close(pipefd[0]);
+                close(pipefd[1]);
+                close_fds(cmdl);
+                return -1;
+            }
+
+            // Le processus actuel écrit dans le pipe (stdout -> pipefd[1])
+            current_proc->stdout_fd = pipefd[1];
+
+            // Créer le processus suivant
+            current_proc = add_processus(cmdl, UNCONDITIONAL);
+            if (!current_proc || cmdl->num_commands > MAX_CMDS)
+            {
+                close_fds(cmdl);
+                return -1;
+            }
+
+            // Le nouveau processus lit depuis le pipe (stdin <- pipefd[0])
+            current_proc->stdin_fd = pipefd[0];
+
+            // Réinitialiser l'index des arguments
+            argv_index = 0;
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, "&&") == 0) {
+        // OK
+        if (strcmp(token, "&&") == 0)
+        {
             // Même traitement que pour ";", mais avec le mode ON_SUCCESS
+            current_proc->argv[argv_index] = NULL;
+            current_proc = add_processus(cmdl, ON_SUCCESS);
+            if (!current_proc || cmdl->num_commands > MAX_CMDS)
+            {
+                close_fds(cmdl);
+                return -1;
+            }
+            argv_index = 0;
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, "||") == 0) {
+        // Si la première s'éxecute bien -> la deuxième non => OK
+        // Si la première s'execute pas -> la deuxième ne s'exécute pas aussi => NOT OK
+        if (strcmp(token, "||") == 0)
+        {
             // Même traitement que pour ";", mais avec le mode ON_FAILURE
+            current_proc->argv[argv_index] = NULL;
+            current_proc = add_processus(cmdl, ON_FAILURE);
+            if (!current_proc || cmdl->num_commands > MAX_CMDS)
+            {
+                close_fds(cmdl);
+                return -1;
+            }
+            argv_index = 0;
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, "&") == 0) {
-           // Mettre le flag is_background du processus courant à 1
+        // OK
+        if (strcmp(token, "&") == 0)
+        {
+            // Mettre le flag is_background du processus courant à 1
+            current_proc->is_background = 1;
+            token_index++;
+            continue;
         }
 
-        if (strcmp(token, "!") == 0) {
+        // NOT OK
+        if (strcmp(token, "!") == 0)
+        {
             // Mettre le flag invert du processus courant à 1
+            current_proc->invert = 1;
+            token_index++;
+            continue;
         }
 
         // Le token n'est pas un opérateur, c'est une commande ou un argument
-        if (argv_index >= MAX_ARGS - 1) {
+        if (argv_index >= MAX_ARGS - 1)
+        {
             fprintf(stderr, "Erreur: trop d'arguments pour une commande (max %d)\n", MAX_ARGS - 1);
             close_fds(cmdl);
             return -1;
         }
         // argv_index == 0 => C'est la commande
-        if (argv_index == 0) {
+        if (argv_index == 0)
+        {
             current_proc->path = token;
         }
         current_proc->argv[argv_index++] = token;
@@ -238,5 +727,6 @@ int parse_command_line(command_line_t* cmdl, const char* line) {
     // On a traité tous les tokens.
     // À ce moment, la structure cmdl contient toutes les informations nécessaires
     // pour exécuter la ligne de commande avec le controle de flux associé.
+    current_proc->argv[argv_index] = NULL;
     return 0;
 }

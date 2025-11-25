@@ -65,4 +65,7 @@ int builtin_unset(processus_t* cmd);
  */
 int builtin_pwd(processus_t* cmd);
 
+int builtin_env(processus_t *proc);
+
+
 #endif // BUILTINS_H

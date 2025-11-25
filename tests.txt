@@ -1,0 +1,7 @@
+Les builtins : 
+cd => OK
+exit => OK
+pwd => OK
+export => NON
+unset => NON
+env => OK

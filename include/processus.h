@@ -14,6 +14,7 @@
 
 #include <stdint.h>
 #include <time.h>
+#include <sys/types.h>
 
 /// Nombre maximum d'arguments
 #define MAX_ARGS 128
@@ -86,6 +87,7 @@ typedef struct command_line {
     control_flow_t flow[MAX_CMDS];    ///< Structure de contrôle de flux
     unsigned int num_commands;        ///< Nombre de commandes
     int opened_descriptors[MAX_CMDS * 3 + 1]; ///< Tableau des descripteurs de fichiers ouverts
+    int nb_opened; ///< Nombre de descripteurs ouverts
 } command_line_t;
 
 /**
@@ -195,4 +197,11 @@ int init_command_line(command_line_t* cmdl);
  *    La fonction retourne 0 si tous les processus à lancer en fonction du contrôle de flux ont pu être lancés sans erreur.
  */
 int launch_command_line(command_line_t* cmdl);
+
+/** @brief Cherche le chemin complet d'une commande dans le PATH.
+ * @param cmd Nom de la commande (ex: "ls").
+ * @return char* Chemin complet si trouvé, NULL sinon.
+ * @details La mémoire allouée doit être libérée après usage.
+ */
+char* find_command_path(const char* cmd, char** envp);
 #endif
