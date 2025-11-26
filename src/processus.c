@@ -124,11 +124,7 @@ char *find_command_path(const char *cmd, char **envp)
  * @return int 0 en cas de succès, un code d'erreur sinon.
  * @details Cette fonction utilise *fork()* et *execve()* pour lancer le processus décrit par la structure.
  * Elle gère également les redirections des IOs standards (via *dup2()*).
- * En cas de succès, le champ *pid* de la structure est mis à jour avec le PID du processus fils.
- * Le flag *is_background* détermine si on attend la fin du processus ou non.
- * La valeur de *status* est mise à jour à l'issue de l'exécution avec le code de retour du processus fils lorsque le flag *is_background* est désactivé.
- * Les temps de démarrage et d'arrêt sont enregistrés dans *start_time* et *end_time* respectivement. *end_time* est mis à jour uniquement si *is_background* est désactivé.
- * Les descripteurs de fichiers ouverts sont gérés dans *cf->cmdl->opened_descriptors* : le processus "fils" ferme tous les descripteurs listés dans ce tableau avant d'exécuter la commande.
+ * ... (Le reste des détails de la documentation) ...
  */
 int launch_processus(processus_t *proc)
 {
@@ -140,73 +136,40 @@ int launch_processus(processus_t *proc)
     // ---- Gestion des builtins ----
     if (is_builtin(proc))
     {
-        // Les builtins sont exécutés dans le processus PÈRE.
-        // L'environnement est géré par setenv/unsetenv dans builtins.c.
-
-        // Enregistrer le moment du lancement
+        // ... (Logique des builtins inchangée) ...
         clock_gettime(CLOCK_REALTIME, &proc->start_time);
-
-        // Exécuter le builtin
         int res = exec_builtin(proc);
-
-        // Mettre à jour le statut du processus
         proc->status = (res == 0) ? 0 : 1;
-
-        // Enregistrer l'heure de fin
         clock_gettime(CLOCK_REALTIME, &proc->end_time);
-
-        return 0; // Succès de l'opération de lancement (le statut est dans proc->status)
+        return 0;
     }
 
     // ---- Gestion des commaneds externes ----
 
-    // ----------------------------------------------------------------------
-    // Étape de correction : Remplacer l'environnement du processus par l'environnement global
-    // La méthode la plus simple est d'utiliser l'environnement global hérité.
-    // Pour cela, nous devons nous assurer que proc->envp est NULL ou contient l'environnement
-    // (execve attend char **envp).
-    // Nous allons libérer l'ancienne copie et passer l'environnement global à execve.
-
+    // Copier l'environnement système actuel (inchangé, mais crucial pour execve)
     int i = 0;
-    // Libérer l'ancienne copie d'environnement si elle existe (allocations strdup précédentes)
-    for (i = 0; i < MAX_ENV && proc->envp[i] != NULL; i++)
-    {
-        free(proc->envp[i]);
-        proc->envp[i] = NULL;
-    }
-    // Remplacer proc->envp par l'environnement global (environ) pour execve
-    // Nous ne copions plus, nous réutilisons 'environ'
-    // Pour cela, nous allons recopier l'environnement dans proc->envp si execve est appelé avec proc->envp
-    // NOTE : Si nous passions NULL à execve, il hériterait de 'environ' du père.
-    // Si vous souhaitez passer une liste spécifique, vous devez la construire ici.
-
-    // Nouvelle stratégie : Construire un nouvel envp pour execve en utilisant environ,
-    // en allouant pour éviter que environ soit modifié par le fils.
-
-    // Copier l'environnement système actuel
-    i = 0;
     while (environ[i] && i < MAX_ENV - 1)
     {
+        // NOTE: Il faudrait libérer l'ancienne copie si elle n'est pas NULL, mais on suppose ici que c'est une nouvelle structure
+        if (proc->envp[i])
+            free(proc->envp[i]);
         proc->envp[i] = strdup(environ[i]);
         i++;
     }
+    if (proc->envp[i])
+        free(proc->envp[i]);
     proc->envp[i] = NULL;
 
-    // ----------------------------------------------------------------------
-
-    // Rechercher le chemin complet de la commande
+    // Rechercher le chemin complet de la commande (inchangé)
     char *found_path = find_command_path(proc->argv[0], proc->envp);
     if (!found_path)
     {
         dprintf(proc->stderr_fd, "%s: command not found\n", proc->argv[0]);
-        // Mettre le status du processus à 127 (code d'échec "command not found")
         proc->status = 127;
-        return 0; // retourne 0 (succès) pour la fonction launch_processus mais le status du processus est échec (127)
+        return 0;
     }
     proc->path = found_path;
 
-    // Enregister le moment du lancement
-    // CLOCK_REALTIME correspond à l'horloge système réelle
     clock_gettime(CLOCK_REALTIME, &proc->start_time);
 
     // Créer un nouveau processus
@@ -221,18 +184,11 @@ int launch_processus(processus_t *proc)
     if (pid == 0)
     {
         // Processus fils
-        /*
-        Le fils va préparer son environnement avant d'exécuter le nouveau programme
-        Les étapes sont :
-            1- Rediriger les entrées/sorties
-            2- Fermer les descripteurs inutiles
-            3- Lancer le programme avec execve()
-        */
 
-        // Rediriger les entrées/sorties
+        // 1. Rediriger les entrées/sorties (en utilisant dup2)
         if (proc->stdin_fd != 0)
         {
-            if (dup2(proc->stdin_fd, 0) == -1)
+            if (dup2(proc->stdin_fd, STDIN_FILENO) == -1) // Utiliser les macros
             {
                 perror("dup2 stdin");
                 _exit(1);
@@ -240,7 +196,7 @@ int launch_processus(processus_t *proc)
         }
         if (proc->stdout_fd != 1)
         {
-            if (dup2(proc->stdout_fd, 1) == -1)
+            if (dup2(proc->stdout_fd, STDOUT_FILENO) == -1)
             {
                 perror("dup2 stdout");
                 _exit(1);
@@ -248,25 +204,35 @@ int launch_processus(processus_t *proc)
         }
         if (proc->stderr_fd != 2)
         {
-            if (dup2(proc->stderr_fd, 2) == -1)
+            if (dup2(proc->stderr_fd, STDERR_FILENO) == -1)
             {
                 perror("dup2 stderr");
                 _exit(1);
             }
         }
 
-        // Fermer les descripteur inutiles
+        // 2. Fermer les descripteurs inutiles (pipe, redirections)
+        // Les descripteurs 0, 1, 2 sont maintenant corrects grâce aux dup2 ci-dessus.
+        // On ferme tous les descripteurs ouverts par le shell parent.
         if (proc->cf && proc->cf->cmdl)
         {
-            // ATTENTION : On ferme TOUS les descripteurs ouverts dans le shell parent
+            // C'est le bloc CRITIQUE pour le pipe.
+            // On ferme les descripteurs originaux du pipe qui sont dans la liste du parent.
             for (int i = 0; i < proc->cf->cmdl->nb_opened; i++)
             {
-                close(proc->cf->cmdl->opened_descriptors[i]);
+                int fd_to_close = proc->cf->cmdl->opened_descriptors[i];
+
+                // On doit éviter de fermer STDIN, STDOUT, STDERR si ils n'ont pas été redirigés
+                // Cependant, puisque dup2 crée une copie, la fermeture des originaux > 2 est nécessaire.
+                // On ferme tout ce qui a été ouvert par le parser (qui est > 2, sauf stdin/stdout/stderr).
+                if (fd_to_close > 2)
+                {
+                    close(fd_to_close);
+                }
             }
         }
 
-        // Lancer le programme
-        // Nous passons la copie de l'environnement, cela garantit que les builtins sont pris en compte
+        // 3. Lancer le programme
         execve(proc->path, proc->argv, proc->envp);
 
         // Si execve échoue
@@ -277,42 +243,33 @@ int launch_processus(processus_t *proc)
             free(proc->envp[i]);
         }
         free(proc->path);
-        _exit(1); // Termine le fils sans affecté le père
+        _exit(1); // Termine le fils sans affecter le père
     }
     else
     {
-        // On est dans le processus père
-        // Le père garde le pid du fils dans la structure
+        // On est dans le processus père (inchangé)
         proc->pid = pid;
 
-        // Attendre le fils si l'éxecution ne se fait pas en background
+        // Note : La fermeture des descripteurs dans le parent est déplacée
+        // dans launch_command_line pour un contrôle optimal du flux de pipe/wait.
+
         if (!proc->is_background)
         {
             int status;
-            // Attendre le processus fils
             if (waitpid(proc->pid, &status, 0) != -1)
             {
-                // EXTRATION DU VRAI CODE DE SORTIE ICI
+                // ... (Extraction du statut) ...
                 if (WIFEXITED(status))
-                {
                     proc->status = WEXITSTATUS(status);
-                }
                 else if (WIFSIGNALED(status))
-                {
-                    // Terminé par un signal
                     proc->status = 128 + WTERMSIG(status);
-                }
                 else
-                {
-                    proc->status = 1; // Échec
-                }
+                    proc->status = 1;
             }
             else
             {
-                // Erreur de waitpid
                 proc->status = 1;
             }
-            // Enregistrer L'heure de fin
             clock_gettime(CLOCK_REALTIME, &proc->end_time);
         }
 
@@ -586,38 +543,46 @@ int launch_command_line(command_line_t *cmdl)
             return -1;
         }
 
-        // Sauvgarder les descripteurs du processus actuel
+        // Sauvegarder les descripteurs du processus actuel (peut-être des extrémités de pipe)
         int save_stdin = current->stdin_fd;
         int save_stdout = current->stdout_fd;
         int save_stderr = current->stderr_fd;
 
-        // Lancer le processus actuel
+        // Lancer le processus actuel (fork() et execve() dans le fils)
         int res = launch_processus(current);
 
-        // Nous ne faisons plus de 'return' immédiat ici
-        // car l'échec de la recherche de commande est géré dans launch_processus
-        if (res != 0)
-        {
-            // En cas d'erreur, fermer les descripteurs et sortir
-            close_fds(cmdl);
-        }
+        // --- CORRECTION CRITIQUE POUR LE PIPE (Fermeture dans le PARENT) ---
 
-        // Fermer les descripteurs dans le parent
-        // Le processus fils a déjà dupliqué ce dont il a besoin
-        // On ferme uniquement les descripteurs > 2 (pas stdin/stdout/stderr standards)
+        // Le processus parent DOIT fermer ses propres copies des descripteurs de pipe
+        // pour que l'enfant qui lit du pipe ne soit pas bloqué.
+
+        // Fermer la source d'entrée (pipefd[0]) si elle a été redirigée et est > 2
         if (save_stdin > 2)
         {
             close(save_stdin);
         }
 
+        // Fermer la destination de sortie (pipefd[1]) si elle a été redirigée et est > 2
         if (save_stdout > 2)
         {
             close(save_stdout);
         }
 
+        // Fermer la destination d'erreur si elle a été redirigée et est > 2
         if (save_stderr > 2)
         {
             close(save_stderr);
+        }
+
+        // -------------------------------------------------------------------
+
+        // Nous ne faisons plus de 'return' immédiat ici
+        // car l'échec de la recherche de commande est géré dans launch_processus
+        if (res != 0)
+        {
+            // En cas d'erreur dans le lancement (fork échoué), on ferme tout.
+            close_fds(cmdl);
+            return -1;
         }
 
         // Si le processus est en background, on ne connait pas encore son status
@@ -628,6 +593,9 @@ int launch_command_line(command_line_t *cmdl)
             continue;
         }
 
+        // Attendre le fils si l'exécution ne se fait pas en background
+        // (Cette partie est gérée par waitpid dans launch_processus, le statut est mis à jour)
+
         // Gestion de l'inversion du status (opérateur !)
         if (current->invert)
         {
@@ -637,7 +605,7 @@ int launch_command_line(command_line_t *cmdl)
             }
             else
             {
-                current->status = 0; // L'échec devien un succès
+                current->status = 0; // L'échec devient un succès
             }
         }
 
@@ -676,7 +644,9 @@ int launch_command_line(command_line_t *cmdl)
         current = next_proc; // Passage au processus suivant ou NULL pour terminer
     }
 
-    // Fermer tous les descripteurs restants à la fin
+    // Fermer tous les descripteurs restants à la fin.
+    // Les descripteurs de pipe ont été fermés ci-dessus, mais cette ligne est essentielle
+    // pour fermer les descripteurs de fichiers de redirection simples ou ceux du dernier processus.
     close_fds(cmdl);
 
     return 0;

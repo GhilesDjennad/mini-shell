@@ -628,7 +628,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // BIEN
         if (strcmp(token, "|") == 0)
         {
             // Pour la gestion du pipe, vous pourrez utiliser next_processus(cmdl) pour initialiser les descripteurs
