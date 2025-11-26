@@ -677,7 +677,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // BIEN
         if (strcmp(token, "&&") == 0)
         {
             // Même traitement que pour ";", mais avec le mode ON_SUCCESS
