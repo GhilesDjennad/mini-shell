@@ -2,6 +2,8 @@
     "files.associations": {
         "processus.h": "c",
         "parser.h": "c",
-        "ctype.h": "c"
+        "ctype.h": "c",
+        "limits.h": "c",
+        "unistd.h": "c"
     }
 }

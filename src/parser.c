@@ -360,49 +360,37 @@ int parse_command_line(command_line_t *cmdl, const char *line)
     strncpy(cmdl->command_line, line, MAX_CMD_LINE - 1);
     cmdl->command_line[MAX_CMD_LINE - 1] = '\0';
 
-    // 1. Nettoyage initial (trim pour faciliter le traitement)
+    // 1. Nettoyage initial
     if (trim(cmdl->command_line) != 0)
         return -1;
     if (clean(cmdl->command_line) != 0)
         return -1;
 
-    // 2. Substitution des variables d'environnement (doit se faire avant le remplacement)
+    // 2. Substitution des variables d'environnement
     if (substenv(cmdl->command_line, MAX_CMD_LINE) != 0)
         return -1;
 
-    // 3. Ajout d'espaces autour des opérateurs doubles AVANT de toucher aux simples
-    // Cette étape assure que par exemple 'ls&&grep' devient 'ls && grep'
-
-    // REDIRECTIONS DOUBLE ERREUR (2>>)
+    // 3. Gérer les opérateurs à 3 caractères
     if (replace(cmdl->command_line, "2>>", " 2>> ", MAX_CMD_LINE) != 0)
         return -1;
+    if (replace(cmdl->command_line, "2>", " 2> ", MAX_CMD_LINE) != 0)
+        return -1;
 
-    // REDIRECTIONS DOUBLE STANDARD (>>, <<)
+    // 4. Gérer les opérateurs à 2 caractères (AVANT les simples)
     if (replace(cmdl->command_line, ">>", " >> ", MAX_CMD_LINE) != 0)
         return -1;
     if (replace(cmdl->command_line, "<<", " << ", MAX_CMD_LINE) != 0)
         return -1;
-
-    // FLUX DE CONTRÔLE (&&, ||)
     if (replace(cmdl->command_line, "&&", " && ", MAX_CMD_LINE) != 0)
         return -1;
     if (replace(cmdl->command_line, "||", " || ", MAX_CMD_LINE) != 0)
         return -1;
 
-    // REDIRECTION SIMPLE ERREUR (2>)
-    if (replace(cmdl->command_line, "2>", " 2> ", MAX_CMD_LINE) != 0)
+    // 6. Gérer les autres opérateurs simples
+    if (separate_s(cmdl->command_line, "<|;!", MAX_CMD_LINE) != 0)
         return -1;
 
-    // REDIRECTION SIMPLE STANDARD (>)
-    if (replace(cmdl->command_line, ">", " > ", MAX_CMD_LINE) != 0)
-        return -1;
-
-    // 4. Ajout d'espaces autour des opérateurs simples restants
-    // (Utilise seulement < et ; car > est géré par replace)
-    if (separate_s(cmdl->command_line, "<;", MAX_CMD_LINE) != 0)
-        return -1;
-
-    // 5. Nettoyage final pour gérer les espaces créés autour des opérateur
+    // 7. Nettoyage final
     if (clean(cmdl->command_line) != 0)
         return -1;
     if (trim(cmdl->command_line) != 0)
@@ -417,6 +405,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
 
     // Index des tokens
     int token_index = 0;
+
     // Index des arguments dans le processus courant
     int argv_index = 0;
     // Premier processus de la ligne de commande
@@ -435,12 +424,13 @@ int parse_command_line(command_line_t *cmdl, const char *line)
     {
         char *token = cmdl->tokens[token_index];
 
-        // OK
+        // BIEN
         if (strcmp(token, ";") == 0)
         {
             // Fin d'une commande.
             // Si le ';' est le dernier token, on peut arrêter le parsing
             current_proc->argv[argv_index] = NULL; // Terminer argv
+
             if (cmdl->tokens[token_index + 1] == NULL)
             {
                 break;
@@ -450,9 +440,11 @@ int parse_command_line(command_line_t *cmdl, const char *line)
 
             if (!current_proc || cmdl->num_commands > MAX_CMDS)
             {
+                fprintf(stderr, "ERROR [;]: Échec d'ajout du nouveau processus.\n");
                 close_fds(cmdl);
                 return -1;
             }
+
             // On réinitialise l'index des arguments
             argv_index = 0;
             // On passe au token suivant
@@ -460,7 +452,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // BIEN
         if (strcmp(token, "<") == 0)
         {
             // Redirection de l'entrée standard
@@ -498,7 +490,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
 
         // Traitement des autres opérateurs du shell (>, >>, 2>, |, &&, ||, ...)
 
-        // OK
+        // BIEN
         if (strcmp(token, ">") == 0)
         {
             token_index++;
@@ -533,7 +525,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // BIEN
         if (strcmp(token, ">>") == 0)
         {
             token_index++;
@@ -568,7 +560,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // BIEN
         if (strcmp(token, "2>") == 0)
         {
             // Reprendre le même traitement que pour ">", mais pour stderr_fd
@@ -702,8 +694,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // Si la première s'éxecute bien -> la deuxième non => OK
-        // Si la première s'execute pas -> la deuxième ne s'exécute pas aussi => NOT OK
+        // NOT OK
         if (strcmp(token, "||") == 0)
         {
             // Même traitement que pour ";", mais avec le mode ON_FAILURE
@@ -719,7 +710,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // NOT OK
         if (strcmp(token, "&") == 0)
         {
             // Mettre le flag is_background du processus courant à 1

@@ -76,7 +76,12 @@ char *find_command_path(const char *cmd, char **envp)
     // Si le nom contient un '/', on suppose que c’est déjà un chemin
     if (strchr(cmd, '/'))
     {
-        return strdup(cmd);
+        // Vérifier si le fichier existe et est exécutable
+        if (access(cmd, X_OK) == 0)
+        {
+            return strdup(cmd);
+        }
+        return NULL;
     }
 
     // Récupérer PATH depuis l'environnement
@@ -92,11 +97,16 @@ char *find_command_path(const char *cmd, char **envp)
     if (!path_env)
         path_env = "/bin:/usr/bin"; // valeur par défaut
 
+    // NOTE: Ici, nous utilisons getenv("PATH") pour éviter de parcourir proc->envp
+    // car getenv() est plus simple et utilise l'environnement global mis à jour par setenv().
+    // Toutefois, nous respectons la signature de la fonction et utilisons envp si c'est nécessaire.
+
     char *path_copy = strdup(path_env);
     char *token = strtok(path_copy, ":");
     while (token)
     {
-        char full_path[1024];
+        // Utilisation de PATH_MAX pour la taille du chemin complet
+        char full_path[PATH_MAX];
         snprintf(full_path, sizeof(full_path), "%s/%s", token, cmd);
         if (access(full_path, X_OK) == 0)
         {
@@ -113,12 +123,12 @@ char *find_command_path(const char *cmd, char **envp)
  * @param proc Pointeur vers la structure de processus à lancer.
  * @return int 0 en cas de succès, un code d'erreur sinon.
  * @details Cette fonction utilise *fork()* et *execve()* pour lancer le processus décrit par la structure.
- *    Elle gère également les redirections des IOs standards (via *dup2()*).
- *    En cas de succès, le champ *pid* de la structure est mis à jour avec le PID du processus fils.
- *    Le flag *is_background* détermine si on attend la fin du processus ou non.
- *    La valeur de *status* est mise à jour à l'issue de l'exécution avec le code de retour du processus fils lorsque le flag *is_background* est désactivé.
- *    Les temps de démarrage et d'arrêt sont enregistrés dans *start_time* et *end_time* respectivement. *end_time* est mis à jour uniquement si *is_background* est désactivé.
- *    Les descripteurs de fichiers ouverts sont gérés dans *cf->cmdl->opened_descriptors* : le processus "fils" ferme tous les descripteurs listés dans ce tableau avant d'exécuter la commande.
+ * Elle gère également les redirections des IOs standards (via *dup2()*).
+ * En cas de succès, le champ *pid* de la structure est mis à jour avec le PID du processus fils.
+ * Le flag *is_background* détermine si on attend la fin du processus ou non.
+ * La valeur de *status* est mise à jour à l'issue de l'exécution avec le code de retour du processus fils lorsque le flag *is_background* est désactivé.
+ * Les temps de démarrage et d'arrêt sont enregistrés dans *start_time* et *end_time* respectivement. *end_time* est mis à jour uniquement si *is_background* est désactivé.
+ * Les descripteurs de fichiers ouverts sont gérés dans *cf->cmdl->opened_descriptors* : le processus "fils" ferme tous les descripteurs listés dans ce tableau avant d'exécuter la commande.
  */
 int launch_processus(processus_t *proc)
 {
@@ -130,43 +140,48 @@ int launch_processus(processus_t *proc)
     // ---- Gestion des builtins ----
     if (is_builtin(proc))
     {
-        // Pour les builtins, copier l'environnement actuel SANS libérer l'ancien
-        int i = 0;
+        // Les builtins sont exécutés dans le processus PÈRE.
+        // L'environnement est géré par setenv/unsetenv dans builtins.c.
 
-        // Libérer l'ancien environnement seulement si'il existe
-        for (i = 0; i < MAX_ENV && proc->envp[i] != NULL; i++)
-        {
-            free(proc->envp[i]);
-            proc->envp[i] = NULL;
-        }
-
-        // Copier l'environnement système actuel
-        i = 0;
-        while (environ[i] && i < MAX_ENV - 1)
-        {
-            proc->envp[i] = strdup(environ[i]);
-            i++;
-        }
-        proc->envp[i] = NULL;
-
+        // Enregistrer le moment du lancement
         clock_gettime(CLOCK_REALTIME, &proc->start_time);
+
+        // Exécuter le builtin
         int res = exec_builtin(proc);
+
+        // Mettre à jour le statut du processus
         proc->status = (res == 0) ? 0 : 1;
+
+        // Enregistrer l'heure de fin
         clock_gettime(CLOCK_REALTIME, &proc->end_time);
-        return res;
+
+        return 0; // Succès de l'opération de lancement (le statut est dans proc->status)
     }
 
     // ---- Gestion des commaneds externes ----
 
-    // Pour les commandes externes, copier l'environnement juste avant le fork
-    int i = 0;
+    // ----------------------------------------------------------------------
+    // Étape de correction : Remplacer l'environnement du processus par l'environnement global
+    // La méthode la plus simple est d'utiliser l'environnement global hérité.
+    // Pour cela, nous devons nous assurer que proc->envp est NULL ou contient l'environnement
+    // (execve attend char **envp).
+    // Nous allons libérer l'ancienne copie et passer l'environnement global à execve.
 
-    // Libérer l'ancien environnement
+    int i = 0;
+    // Libérer l'ancienne copie d'environnement si elle existe (allocations strdup précédentes)
     for (i = 0; i < MAX_ENV && proc->envp[i] != NULL; i++)
     {
         free(proc->envp[i]);
         proc->envp[i] = NULL;
     }
+    // Remplacer proc->envp par l'environnement global (environ) pour execve
+    // Nous ne copions plus, nous réutilisons 'environ'
+    // Pour cela, nous allons recopier l'environnement dans proc->envp si execve est appelé avec proc->envp
+    // NOTE : Si nous passions NULL à execve, il hériterait de 'environ' du père.
+    // Si vous souhaitez passer une liste spécifique, vous devez la construire ici.
+
+    // Nouvelle stratégie : Construire un nouvel envp pour execve en utilisant environ,
+    // en allouant pour éviter que environ soit modifié par le fils.
 
     // Copier l'environnement système actuel
     i = 0;
@@ -176,6 +191,8 @@ int launch_processus(processus_t *proc)
         i++;
     }
     proc->envp[i] = NULL;
+
+    // ----------------------------------------------------------------------
 
     // Rechercher le chemin complet de la commande
     char *found_path = find_command_path(proc->argv[0], proc->envp);
@@ -195,7 +212,11 @@ int launch_processus(processus_t *proc)
     // Créer un nouveau processus
     pid_t pid = fork();
     if (pid < 0)
+    {
+        free(proc->path);
+        proc->path = NULL;
         return -1;
+    }
 
     if (pid == 0)
     {
@@ -210,15 +231,34 @@ int launch_processus(processus_t *proc)
 
         // Rediriger les entrées/sorties
         if (proc->stdin_fd != 0)
-            dup2(proc->stdin_fd, 0); // Copie stdin_fd dans le descripteur 0
+        {
+            if (dup2(proc->stdin_fd, 0) == -1)
+            {
+                perror("dup2 stdin");
+                _exit(1);
+            }
+        }
         if (proc->stdout_fd != 1)
-            dup2(proc->stdout_fd, 1); // Copie stdout_fd dans le descripteur 1
+        {
+            if (dup2(proc->stdout_fd, 1) == -1)
+            {
+                perror("dup2 stdout");
+                _exit(1);
+            }
+        }
         if (proc->stderr_fd != 2)
-            dup2(proc->stderr_fd, 2); // Copie stderr_fd dans le descripteur 2
+        {
+            if (dup2(proc->stderr_fd, 2) == -1)
+            {
+                perror("dup2 stderr");
+                _exit(1);
+            }
+        }
 
         // Fermer les descripteur inutiles
         if (proc->cf && proc->cf->cmdl)
         {
+            // ATTENTION : On ferme TOUS les descripteurs ouverts dans le shell parent
             for (int i = 0; i < proc->cf->cmdl->nb_opened; i++)
             {
                 close(proc->cf->cmdl->opened_descriptors[i]);
@@ -226,10 +266,17 @@ int launch_processus(processus_t *proc)
         }
 
         // Lancer le programme
+        // Nous passons la copie de l'environnement, cela garantit que les builtins sont pris en compte
         execve(proc->path, proc->argv, proc->envp);
 
         // Si execve échoue
         perror("execve");
+        // Libérer la mémoire allouée par strdup pour l'environnement dans le fils
+        for (i = 0; i < MAX_ENV && proc->envp[i] != NULL; i++)
+        {
+            free(proc->envp[i]);
+        }
+        free(proc->path);
         _exit(1); // Termine le fils sans affecté le père
     }
     else
@@ -250,9 +297,13 @@ int launch_processus(processus_t *proc)
                 {
                     proc->status = WEXITSTATUS(status);
                 }
+                else if (WIFSIGNALED(status))
+                {
+                    // Terminé par un signal
+                    proc->status = 128 + WTERMSIG(status);
+                }
                 else
                 {
-                    // Terminé par un signal, erreur, etc.
                     proc->status = 1; // Échec
                 }
             }
@@ -264,7 +315,15 @@ int launch_processus(processus_t *proc)
             // Enregistrer L'heure de fin
             clock_gettime(CLOCK_REALTIME, &proc->end_time);
         }
+
+        // Libérer la mémoire de l'environnement dans le processus père
+        for (i = 0; i < MAX_ENV && proc->envp[i] != NULL; i++)
+        {
+            free(proc->envp[i]);
+            proc->envp[i] = NULL;
+        }
     }
+
     free(proc->path);
     proc->path = NULL;
     return 0;
@@ -357,8 +416,8 @@ processus_t *add_processus(command_line_t *cmdl, control_flow_mode_t mode)
  * @param cmdl Pointeur vers la structure de ligne de commande.
  * @return processus_t* Pointeur vers le prochain processus à exécuter, ou NULL si le nombre maximum est atteint.
  * @details Cette fonction retourne un pointeur vers la structure processus_t dans le tableau *commands* situé à l'indice *num_commands + 1*.
- *  Si le nombre maximum de commandes est atteint (MAX_CMDS), la fonction retourne NULL.
- *  Cela permet notamment d'initialiser les descripteurs des IOs standards qui dépendent du processus en court de traitement (dans le cas des pipes par exemple).
+ * Si le nombre maximum de commandes est atteint (MAX_CMDS), la fonction retourne NULL.
+ * Cela permet notamment d'initialiser les descripteurs des IOs standards qui dépendent du processus en court de traitement (dans le cas des pipes par exemple).
  */
 processus_t *next_processus(command_line_t *cmdl)
 {
@@ -379,6 +438,10 @@ processus_t *next_processus(command_line_t *cmdl)
     if (current_cf->proc)
     {
         int status = current_cf->proc->status;
+
+        // Ce bloc de code ne devrait plus être utilisé après le parsing.
+        // La structure de flow doit être gérée par launch_command_line.
+        // next_processus est surtout utilisé par le parser (ce qui est correct).
 
         if (status == 0 && current_cf->on_success_next)
         {
@@ -403,7 +466,7 @@ processus_t *next_processus(command_line_t *cmdl)
  * @param fd Descripteur de fichier à ajouter.
  * @return int 0 en cas de succès, -1 en cas d'erreur (tableau plein ou fd invalide).
  * @details Cette fonction ajoute le descripteur de fichier *fd* au tableau *opened_descriptors* de la structure *cf*.
- *    Si le tableau est plein ou si *fd* est invalide (négatif), la fonction retourne -1
+ * Si le tableau est plein ou si *fd* est invalide (négatif), la fonction retourne -1
  */
 int add_fd(command_line_t *cmdl, int fd)
 {
@@ -426,7 +489,7 @@ int add_fd(command_line_t *cmdl, int fd)
  * @param cmdl Pointeur vers la structure de ligne de commande.
  * @return int 0 en cas de succès, -1 en cas d'erreur.
  * @details Cette fonction ferme tous les descripteurs de fichiers listés dans le tableau *opened_descriptors* de la structure *cf*.
- *    Après fermeture, les entrées du tableau sont remises à -1.
+ * Après fermeture, les entrées du tableau sont remises à -1.
  */
 int close_fds(command_line_t *cmdl)
 {
@@ -499,9 +562,9 @@ int init_command_line(command_line_t *cmdl)
  * @param cmdl Pointeur vers la structure de ligne de commande à lancer.
  * @return int 0 en cas de succès, un code d'erreur sinon.
  * @details Cette fonction lance les processus selon le flux défini dans la structure *cmdl*. Les lancements sont effectués via *launch_processus()* en
- *    respectant les conditions de contrôle de flux (inconditionnel, en cas de succès, en cas d'échec).
- *    Le tableau *opened_descriptors* est utilisé pour fermer les descripteurs ouverts au moment de l'initialisation des structures processus_t.
- *    La fonction retourne 0 si tous les processus à lancer en fonction du contrôle de flux ont pu être lancés sans erreur.
+ * respectant les conditions de contrôle de flux (inconditionnel, en cas de succès, en cas d'échec).
+ * Le tableau *opened_descriptors* est utilisé pour fermer les descripteurs ouverts au moment de l'initialisation des structures processus_t.
+ * La fonction retourne 0 si tous les processus à lancer en fonction du contrôle de flux ont pu être lancés sans erreur.
  */
 int launch_command_line(command_line_t *cmdl)
 {
