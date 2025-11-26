@@ -177,10 +177,16 @@ int launch_processus(processus_t *proc)
     }
     proc->envp[i] = NULL;
 
-    // Rechercher le chemin complet si proc->path n'est pas défini
-    proc->path = find_command_path(proc->argv[0], proc->envp);
-    if (!proc->path)
-        return -1;
+    // Rechercher le chemin complet de la commande
+    char *found_path = find_command_path(proc->argv[0], proc->envp);
+    if (!found_path)
+    {
+        dprintf(proc->stderr_fd, "%s: command not found\n", proc->argv[0]);
+        // Mettre le status du processus à 127 (code d'échec "command not found")
+        proc->status = 127;
+        return 0; // retourne 0 (succès) pour la fonction launch_processus mais le status du processus est échec (127)
+    }
+    proc->path = found_path;
 
     // Enregister le moment du lancement
     // CLOCK_REALTIME correspond à l'horloge système réelle
@@ -235,8 +241,26 @@ int launch_processus(processus_t *proc)
         // Attendre le fils si l'éxecution ne se fait pas en background
         if (!proc->is_background)
         {
+            int status;
             // Attendre le processus fils
-            waitpid(proc->pid, &proc->status, 0);
+            if (waitpid(proc->pid, &status, 0) != -1)
+            {
+                // EXTRATION DU VRAI CODE DE SORTIE ICI
+                if (WIFEXITED(status))
+                {
+                    proc->status = WEXITSTATUS(status);
+                }
+                else
+                {
+                    // Terminé par un signal, erreur, etc.
+                    proc->status = 1; // Échec
+                }
+            }
+            else
+            {
+                // Erreur de waitpid
+                proc->status = 1;
+            }
             // Enregistrer L'heure de fin
             clock_gettime(CLOCK_REALTIME, &proc->end_time);
         }
@@ -506,11 +530,13 @@ int launch_command_line(command_line_t *cmdl)
 
         // Lancer le processus actuel
         int res = launch_processus(current);
+
+        // Nous ne faisons plus de 'return' immédiat ici
+        // car l'échec de la recherche de commande est géré dans launch_processus
         if (res != 0)
         {
             // En cas d'erreur, fermer les descripteurs et sortir
             close_fds(cmdl);
-            return res;
         }
 
         // Fermer les descripteurs dans le parent
@@ -539,40 +565,52 @@ int launch_command_line(command_line_t *cmdl)
             continue;
         }
 
-        // Déterminer le prochain processus selon le control flow
-        int status = current->status;
-        if (status == 0)
+        // Gestion de l'inversion du status (opérateur !)
+        if (current->invert)
         {
-            // Succès
-            if (current->cf->on_success_next)
+            if (current->status == 0)
             {
-                current = current->cf->on_success_next->proc;
-            }
-            else if (current->cf->unconditionnal_next)
-            {
-                current = current->cf->unconditionnal_next->proc;
+                current->status = 1; // Le succès devient un échec
             }
             else
             {
-                current = NULL; // Plus de processus à exécuter
+                current->status = 0; // L'échec devien un succès
+            }
+        }
+
+        // Déterminer le prochain processus selon le control flow
+        int status = current->status;
+        processus_t *next_proc = NULL;
+
+        if (status == 0)
+        {
+            // Succès
+            // 1. Priorité au lien ON_SUCCESS (pour '&&')
+            if (current->cf->on_success_next)
+            {
+                next_proc = current->cf->on_success_next->proc;
+            }
+            // 2. Sinon on prend le lien UNCONDITIONAL (pour ';')
+            else if (current->cf->unconditionnal_next)
+            {
+                next_proc = current->cf->unconditionnal_next->proc;
             }
         }
         else
         {
             // Echec
+            // 1. Priorité au lien ON_FAILURE (pour '||')
             if (current->cf->on_failure_next)
             {
-                current = current->cf->on_failure_next->proc;
+                next_proc = current->cf->on_failure_next->proc;
             }
+            // 2. Sinon, on prend le lien UNCONDITIONAL (pour ';')
             else if (current->cf->unconditionnal_next)
             {
-                current = current->cf->unconditionnal_next->proc;
-            }
-            else
-            {
-                current = NULL;
+                next_proc = current->cf->unconditionnal_next->proc;
             }
         }
+        current = next_proc; // Passage au processus suivant ou NULL pour terminer
     }
 
     // Fermer tous les descripteurs restants à la fin
