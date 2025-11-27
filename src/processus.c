@@ -543,9 +543,6 @@ int launch_command_line(command_line_t *cmdl)
             fprintf(stderr, "Error: processus control flow non initialisé\n");
             return -1;
         }
-        int current_idx = -1;
-        if (current->cf && current->cf->cmdl)
-            current_idx = (int)(current->cf - current->cf->cmdl->flow);
 
         // Sauvegarder les descripteurs du processus actuel (pour la fermeture du pipe dans le parent)
         int save_stdin = current->stdin_fd;

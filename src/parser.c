@@ -306,27 +306,50 @@ int strcut(char *str, char sep, char **tokens, size_t max)
 {
     if (str == NULL || tokens == NULL || max == 0)
         return -1;
-
-    size_t count = 0;        // Compteur de tokens
-    char *p = str;           // Pointeur pour parcourir la chaine
-    char *token_start = str; // Début du token actuel
+    size_t count = 0;               // Compteur de tokens
+    char *p = str;                  // Pointeur pour parcourir la chaine
+    char *token_start = str;        // Début du token actuel
+    int in_single = 0, in_double = 0;
 
     while (*p)
     {
-        if (*p == sep)
+        if (*p == '\\')
         {
-            *p = '\0'; // On termine le token courant
+            // Skip escaped character so it is kept as-is in the token
+            if (*(p + 1) != '\0')
+                p += 2;
+            else
+                p++;
+            continue;
+        }
+
+        if (*p == '\'' && !in_double)
+        {
+            in_single = !in_single;
+            p++;
+            continue;
+        }
+        if (*p == '"' && !in_single)
+        {
+            in_double = !in_double;
+            p++;
+            continue;
+        }
+
+        if (*p == sep && !in_single && !in_double)
+        {
+            *p = '\0'; // Terminer le token courant
             if (count >= max - 1)
-            { // max-1 pour garder la place pour le NULL final dans le tableau
-                return -1;
+            {
+                return -1; // trop de tokens
             }
-            tokens[count++] = token_start; // On stocke le token
-            token_start = p + 1;           // Le prochain token commence après le séparateur
+            tokens[count++] = token_start; // Stocker le token
+            token_start = p + 1;           // Prochain token commence après le séparateur
         }
         p++;
     }
 
-    // Ajouter le dernier token (meme si il est vide)
+    // Ajouter le dernier token (même si vide)
     if (count < max - 1)
     {
         tokens[count++] = token_start;
@@ -336,6 +359,22 @@ int strcut(char *str, char sep, char **tokens, size_t max)
         return -1;
     }
     tokens[count] = NULL; // Marqueur de fin
+
+    /* Supprimer les quotes entourant chaque token s'il y en a */
+    for (size_t i = 0; i < count; i++)
+    {
+        char *t = tokens[i];
+        size_t len = strlen(t);
+        if (len >= 2)
+        {
+            if ((t[0] == '"' && t[len - 1] == '"') || (t[0] == '\'' && t[len - 1] == '\''))
+            {
+                /* Déplacer la sous-chaîne sans les quotes */
+                memmove(t, t + 1, len - 2);
+                t[len - 2] = '\0';
+            }
+        }
+    }
 
     return (int)count;
 }
