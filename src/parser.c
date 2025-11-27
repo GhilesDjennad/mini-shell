@@ -559,26 +559,36 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 close_fds(cmdl);
                 return -1;
             }
+            char *target = cmdl->tokens[token_index];
 
-            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_TRUNC, 0644);
-
-            if (fd < 0)
+            // Support de la duplication de descripteur: >&N (ex: > &1)
+            if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
-                perror("open");
-                close_fds(cmdl);
-                return -1;
+                int fddup = atoi(&target[1]);
+                current_proc->stdout_fd = fddup;
             }
-
-            // Ajouter le descripteur à la liste des descripteurs ouverts
-            if (add_fd(cmdl, fd) != 0)
+            else
             {
-                close(fd);
-                close_fds(cmdl);
-                return -1;
-            }
+                int fd = open(target, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
-            // Affecter le descripteur au stdout_fd du processus courant
-            current_proc->stdout_fd = fd;
+                if (fd < 0)
+                {
+                    perror("open");
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                // Ajouter le descripteur à la liste des descripteurs ouverts
+                if (add_fd(cmdl, fd) != 0)
+                {
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                // Affecter le descripteur au stdout_fd du processus courant
+                current_proc->stdout_fd = fd;
+            }
             token_index++;
             continue;
         }
@@ -594,25 +604,34 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 close_fds(cmdl);
                 return -1;
             }
-            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_APPEND, 0644);
-
-            if (fd < 0)
+            char *target = cmdl->tokens[token_index];
+            if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
-                perror("open");
-                close_fds(cmdl);
-                return -1;
+                int fddup = atoi(&target[1]);
+                current_proc->stdout_fd = fddup;
             }
-
-            // Ajouter le descripteur à la liste des descripteurs ouverts
-            if (add_fd(cmdl, fd) != 0)
+            else
             {
-                close(fd);
-                close_fds(cmdl);
-                return -1;
-            }
+                int fd = open(target, O_WRONLY | O_CREAT | O_APPEND, 0644);
 
-            // Affecter le descripteur au stdout_fd du processus courant
-            current_proc->stdout_fd = fd;
+                if (fd < 0)
+                {
+                    perror("open");
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                // Ajouter le descripteur à la liste des descripteurs ouverts
+                if (add_fd(cmdl, fd) != 0)
+                {
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                // Affecter le descripteur au stdout_fd du processus courant
+                current_proc->stdout_fd = fd;
+            }
 
             token_index++;
             continue;
@@ -629,24 +648,32 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 close_fds(cmdl);
                 return -1;
             }
-
-            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_TRUNC, 0644);
-
-            if (fd < 0)
+            char *target = cmdl->tokens[token_index];
+            if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
-                perror("open");
-                close_fds(cmdl);
-                return -1;
+                int fddup = atoi(&target[1]);
+                current_proc->stderr_fd = fddup;
             }
-
-            if (add_fd(cmdl, fd) != 0)
+            else
             {
-                close(fd);
-                close_fds(cmdl);
-                return -1;
-            }
+                int fd = open(target, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
-            current_proc->stderr_fd = fd;
+                if (fd < 0)
+                {
+                    perror("open");
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                if (add_fd(cmdl, fd) != 0)
+                {
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                current_proc->stderr_fd = fd;
+            }
 
             token_index++;
             continue;
@@ -663,27 +690,35 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 close_fds(cmdl);
                 return -1;
             }
-
-            const char *filename = cmdl->tokens[token_index];
-
-            int fd = open(filename, O_WRONLY | O_CREAT | O_APPEND, 0644);
-
-            if (fd < 0)
+            char *target = cmdl->tokens[token_index];
+            if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
-                perror("open");
-                close_fds(cmdl);
-                return -1;
+                int fddup = atoi(&target[1]);
+                current_proc->stderr_fd = fddup;
             }
-
-
-            if (add_fd(cmdl, fd) != 0)
+            else
             {
-                close(fd);
-                close_fds(cmdl);
-                return -1;
-            }
+                const char *filename = target;
 
-            current_proc->stderr_fd = fd;
+                int fd = open(filename, O_WRONLY | O_CREAT | O_APPEND, 0644);
+
+                if (fd < 0)
+                {
+                    perror("open");
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+
+                if (add_fd(cmdl, fd) != 0)
+                {
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                current_proc->stderr_fd = fd;
+            }
 
             token_index++;
             continue;
