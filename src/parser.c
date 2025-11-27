@@ -722,13 +722,36 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // PAS BIEN
+        // BIEN
         if (strcmp(token, "&") == 0)
         {
-            // Mettre le flag is_background du processus courant à 1
+            current_proc->argv[argv_index] = NULL;
             current_proc->is_background = 1;
-            token_index++;
-            continue;
+
+            // 2. VERIFICATION CRITIQUE : Y a-t-il un token après le '&' ?
+            if (cmdl->tokens[token_index + 1] != NULL)
+            {
+                // Traiter comme un séparateur de commande (équivalent à ';')
+                current_proc = add_processus(cmdl, UNCONDITIONAL);
+
+                if (!current_proc || cmdl->num_commands > MAX_CMDS)
+                {
+                    close_fds(cmdl);
+                    return -1;
+                }
+
+                // --- CES LIGNES SONT CRUCIALES POUR CONTINUER LE PARSING ---
+                argv_index = 0;
+                token_index++;
+                continue; // Retourne en haut de la boucle pour lire le token 'echo'
+            }
+            else
+            {
+                // Le '&' est le dernier token (sleep 5 &)
+                token_index++;
+                // Retourne 0 pour terminer le parsing
+                return 0;
+            }
         }
 
         // BIEN
