@@ -1,0 +1,50 @@
+ls -l
+echo hello world
+sleep 2 &
+sleep 3 & ls
+sleep 1 & ls ; pwd
+ls -l & pwd &
+pwd ; cd & ls -l
+sleep 2
+ls & pwd & cd
+ls -l && pwd && cd && ps
+echo A ; echo "B" ; echo 'C'
+true && echo A
+true && echo B && false
+false && echo A
+! true && echo A
+!false && echo B
+true || echo ok
+false || echo ok
+!true || echo ok
+!true || pwd && cd
+echo A ; sleep 1 & echo B
+true && sleep 1 & echo B
+echo hello world > output.txt
+cat < output.txt
+echo hello again >> output.txt
+ls > ls_output.txt
+ls azerty 2> error.txt
+ls qwerty 2>> error.txt
+ls non_existant > out.txt 2>&1
+ls non_existant 2>&1 > out.txt
+ls | wc -l
+echo "hello world" > fichier.txt
+cat fichier.txt | grep hello
+echo bonjour | grep bon
+pwd
+pwd > current_dir.txt
+cd dossier/dossier
+cd dossier/"dossier 2"
+mkdir dossier
+mkdir "dossier 2"
+mkdir 'dossier 3'
+cd non_existant
+env
+export var=123
+echo $var
+unset var
+exit
+pwd && ppp 2> error.txt 
+cd Bureau && ls -l && pwd
+cd /tmp && ls -l 2> ls_errors.txt | grep "d" > directories.txt ; ! false || echo "IMPOSSIBLE" & pwd
