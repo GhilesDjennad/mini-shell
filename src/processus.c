@@ -362,6 +362,8 @@ processus_t *add_processus(command_line_t *cmdl, control_flow_mode_t mode)
     // Lier le processus à son contol flow
     cmdl->commands[idx].cf = &cmdl->flow[idx];
 
+    
+
     // Incrémenter le nombre de commandes
     cmdl->num_commands++;
 
@@ -539,6 +541,9 @@ int launch_command_line(command_line_t *cmdl)
             fprintf(stderr, "Error: processus control flow non initialisé\n");
             return -1;
         }
+        int current_idx = -1;
+        if (current->cf && current->cf->cmdl)
+            current_idx = (int)(current->cf - current->cf->cmdl->flow);
 
         // Sauvegarder les descripteurs du processus actuel (pour la fermeture du pipe dans le parent)
         int save_stdin = current->stdin_fd;
@@ -562,6 +567,8 @@ int launch_command_line(command_line_t *cmdl)
             close_fds(cmdl);
             return -1;
         }
+
+        
 
         // Si le processus est en background, on suit le flux inconditionnel et on continue
         if (current->is_background)
@@ -590,7 +597,7 @@ int launch_command_line(command_line_t *cmdl)
         if (status == 0) // SUCCÈS
         {
             // Tente de suivre le chaînage ON_SUCCESS (&&)
-            if (current->cf->on_success_next)
+                if (current->cf->on_success_next)
             {
                 next_proc = current->cf->on_success_next->proc;
                 flow_taken = 1;
@@ -615,6 +622,7 @@ int launch_command_line(command_line_t *cmdl)
                 next_proc = current->cf->unconditionnal_next->proc;
             }
         }
+        
 
         current = next_proc; // Passage au processus suivant ou NULL pour terminer
     }

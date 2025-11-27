@@ -383,11 +383,23 @@ int parse_command_line(command_line_t *cmdl, const char *line)
         return -1;
     if (replace(cmdl->command_line, "&&", " && ", MAX_CMD_LINE) != 0)
         return -1;
-    if (replace(cmdl->command_line, "||", " || ", MAX_CMD_LINE) != 0)
+    /* Protect the logical OR operator '||' from being split by later single-character separation.
+       We replace it temporarily with a placeholder, handle single '|' occurrences, then restore it.
+    */
+    if (replace(cmdl->command_line, "||", "__OR__", MAX_CMD_LINE) != 0)
         return -1;
 
     // 6. Gérer les autres opérateurs simples
-    if (separate_s(cmdl->command_line, "<|;!", MAX_CMD_LINE) != 0)
+    // Handle single '|' now (safe because '||' is protected as '__OR__') so that 'ls|wc' becomes 'ls | wc'
+    if (replace(cmdl->command_line, "|", " | ", MAX_CMD_LINE) != 0)
+        return -1;
+
+    // Restore the logical OR token
+    if (replace(cmdl->command_line, "__OR__", " || ", MAX_CMD_LINE) != 0)
+        return -1;
+
+    // Now separate the remaining single-character operators (exclude '|')
+    if (separate_s(cmdl->command_line, "<;!", MAX_CMD_LINE) != 0)
         return -1;
 
     // 7. Nettoyage final
@@ -594,7 +606,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // PAS BIEN
         if (strcmp(token, "2>>") == 0)
         {
             // Reprendre le même traitement que pour ">>", mais pour stderr_fd
@@ -694,22 +706,24 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // PAS BIEN
+        // BIEN
         if (strcmp(token, "||") == 0)
         {
             // 1. Terminer l'argumentation de la commande actuelle
             current_proc->argv[argv_index] = NULL;
 
+            
+
             // 2. CORRECTION CRITIQUE: Assurer que le chaînage ';' n'est pas pris par défaut
-            if (current_proc->cf)
-            {
-                // Le processus précédent ne doit pas avoir de lien inconditionnel
-                // s'il est suivi par un opérateur conditionnel.
-                current_proc->cf->unconditionnal_next = NULL;
-            }
+            // if (current_proc->cf)
+            //{
+            // Le processus précédent ne doit pas avoir de lien inconditionnel
+            // s'il est suivi par un opérateur conditionnel.
+            // current_proc->cf->unconditionnal_next = NULL;
+            //}
 
             // 3. Ajouter le processus suivant avec le bon mode
-            current_proc = add_processus(cmdl, ON_FAILURE);
+        current_proc = add_processus(cmdl, ON_FAILURE);
 
             if (!current_proc || cmdl->num_commands > MAX_CMDS)
             {
@@ -749,8 +763,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             {
                 // Le '&' est le dernier token (sleep 5 &)
                 token_index++;
-                // Retourne 0 pour terminer le parsing
-                return 0;
+                break;
             }
         }
 
