@@ -518,10 +518,7 @@ int init_command_line(command_line_t *cmdl)
 /** @brief Fonction de lancement d'une ligne de commande.
  * @param cmdl Pointeur vers la structure de ligne de commande à lancer.
  * @return int 0 en cas de succès, un code d'erreur sinon.
- * @details Cette fonction lance les processus selon le flux défini dans la structure *cmdl*. Les lancements sont effectués via *launch_processus()* en
- * respectant les conditions de contrôle de flux (inconditionnel, en cas de succès, en cas d'échec).
- * Le tableau *opened_descriptors* est utilisé pour fermer les descripteurs ouverts au moment de l'initialisation des structures processus_t.
- * La fonction retourne 0 si tous les processus à lancer en fonction du contrôle de flux ont pu être lancés sans erreur.
+ * @details Cette fonction lance les processus selon le flux défini dans la structure *cmdl*.
  */
 int launch_command_line(command_line_t *cmdl)
 {
@@ -543,7 +540,7 @@ int launch_command_line(command_line_t *cmdl)
             return -1;
         }
 
-        // Sauvegarder les descripteurs du processus actuel (peut-être des extrémités de pipe)
+        // Sauvegarder les descripteurs du processus actuel (pour la fermeture du pipe dans le parent)
         int save_stdin = current->stdin_fd;
         int save_stdout = current->stdout_fd;
         int save_stderr = current->stderr_fd;
@@ -551,102 +548,78 @@ int launch_command_line(command_line_t *cmdl)
         // Lancer le processus actuel (fork() et execve() dans le fils)
         int res = launch_processus(current);
 
-        // --- CORRECTION CRITIQUE POUR LE PIPE (Fermeture dans le PARENT) ---
-
-        // Le processus parent DOIT fermer ses propres copies des descripteurs de pipe
-        // pour que l'enfant qui lit du pipe ne soit pas bloqué.
-
-        // Fermer la source d'entrée (pipefd[0]) si elle a été redirigée et est > 2
+        // --- Fermeture des descripteurs dans le PARENT (pour libérer le pipe/redirections) ---
         if (save_stdin > 2)
-        {
             close(save_stdin);
-        }
-
-        // Fermer la destination de sortie (pipefd[1]) si elle a été redirigée et est > 2
         if (save_stdout > 2)
-        {
             close(save_stdout);
-        }
-
-        // Fermer la destination d'erreur si elle a été redirigée et est > 2
         if (save_stderr > 2)
-        {
             close(save_stderr);
-        }
 
-        // -------------------------------------------------------------------
-
-        // Nous ne faisons plus de 'return' immédiat ici
-        // car l'échec de la recherche de commande est géré dans launch_processus
+        // En cas d'erreur dans le lancement (fork échoué), on ferme tout et on quitte.
         if (res != 0)
         {
-            // En cas d'erreur dans le lancement (fork échoué), on ferme tout.
             close_fds(cmdl);
             return -1;
         }
 
-        // Si le processus est en background, on ne connait pas encore son status
-        // Donc on ne suit que le flux inconditionnel pour avancer
+        // Si le processus est en background, on suit le flux inconditionnel et on continue
         if (current->is_background)
         {
             current = current->cf->unconditionnal_next ? current->cf->unconditionnal_next->proc : NULL;
             continue;
         }
 
-        // Attendre le fils si l'exécution ne se fait pas en background
-        // (Cette partie est gérée par waitpid dans launch_processus, le statut est mis à jour)
+        // --- GESTION DU FLUX DE CONTRÔLE CONDITIONNEL ---
 
         // Gestion de l'inversion du status (opérateur !)
         if (current->invert)
         {
             if (current->status == 0)
-            {
-                current->status = 1; // Le succès devient un échec
-            }
+                current->status = 1;
             else
-            {
-                current->status = 0; // L'échec devient un succès
-            }
+                current->status = 0;
         }
 
-        // Déterminer le prochain processus selon le control flow
+        // Affichage du statut final
         int status = current->status;
-        processus_t *next_proc = NULL;
 
-        if (status == 0)
+        processus_t *next_proc = NULL;
+        int flow_taken = 0; // Indicateur pour savoir si un flux conditionnel a été pris
+
+        if (status == 0) // SUCCÈS
         {
-            // Succès
-            // 1. Priorité au lien ON_SUCCESS (pour '&&')
+            // Tente de suivre le chaînage ON_SUCCESS (&&)
             if (current->cf->on_success_next)
             {
                 next_proc = current->cf->on_success_next->proc;
-            }
-            // 2. Sinon on prend le lien UNCONDITIONAL (pour ';')
-            else if (current->cf->unconditionnal_next)
-            {
-                next_proc = current->cf->unconditionnal_next->proc;
+                flow_taken = 1;
             }
         }
-        else
+        else // ÉCHEC (statut != 0)
         {
-            // Echec
-            // 1. Priorité au lien ON_FAILURE (pour '||')
+            // Tente de suivre le chaînage ON_FAILURE (||)
             if (current->cf->on_failure_next)
             {
                 next_proc = current->cf->on_failure_next->proc;
+                flow_taken = 1;
             }
-            // 2. Sinon, on prend le lien UNCONDITIONAL (pour ';')
-            else if (current->cf->unconditionnal_next)
+        }
+
+        // Si AUCUN flux conditionnel n'a été déclenché, on vérifie l'inconditionnel (;)
+        if (flow_taken == 0)
+        {
+            if (current->cf->unconditionnal_next)
             {
+                // Ceci gère l'opérateur ';'
                 next_proc = current->cf->unconditionnal_next->proc;
             }
         }
+
         current = next_proc; // Passage au processus suivant ou NULL pour terminer
     }
 
     // Fermer tous les descripteurs restants à la fin.
-    // Les descripteurs de pipe ont été fermés ci-dessus, mais cette ligne est essentielle
-    // pour fermer les descripteurs de fichiers de redirection simples ou ceux du dernier processus.
     close_fds(cmdl);
 
     return 0;

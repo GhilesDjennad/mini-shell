@@ -694,23 +694,35 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // NOT OK
+        // PAS BIEN
         if (strcmp(token, "||") == 0)
         {
-            // Même traitement que pour ";", mais avec le mode ON_FAILURE
+            // 1. Terminer l'argumentation de la commande actuelle
             current_proc->argv[argv_index] = NULL;
+
+            // 2. CORRECTION CRITIQUE: Assurer que le chaînage ';' n'est pas pris par défaut
+            if (current_proc->cf)
+            {
+                // Le processus précédent ne doit pas avoir de lien inconditionnel
+                // s'il est suivi par un opérateur conditionnel.
+                current_proc->cf->unconditionnal_next = NULL;
+            }
+
+            // 3. Ajouter le processus suivant avec le bon mode
             current_proc = add_processus(cmdl, ON_FAILURE);
+
             if (!current_proc || cmdl->num_commands > MAX_CMDS)
             {
                 close_fds(cmdl);
                 return -1;
             }
+
             argv_index = 0;
             token_index++;
             continue;
         }
 
-        // NOT OK
+        // PAS BIEN
         if (strcmp(token, "&") == 0)
         {
             // Mettre le flag is_background du processus courant à 1
@@ -719,7 +731,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // OK
+        // BIEN
         if (strcmp(token, "!") == 0)
         {
             // Mettre le flag invert du processus courant à 1
