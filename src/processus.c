@@ -51,6 +51,7 @@ int init_processus(processus_t *proc)
     proc->is_background = 0;
     proc->invert = 0;
     proc->cf = NULL;
+    proc->n_redirs = 0;
     proc->start_time.tv_sec = proc->start_time.tv_nsec = 0;
     proc->end_time.tv_sec = proc->end_time.tv_nsec = 0;
 
@@ -185,29 +186,45 @@ int launch_processus(processus_t *proc)
     {
         // Processus fils
 
-        // 1. Rediriger les entrées/sorties (en utilisant dup2)
-        if (proc->stdin_fd != 0)
+        // 1. Appliquer les redirections dans l'ordre (si présentes)
+        if (proc->n_redirs > 0)
         {
-            if (dup2(proc->stdin_fd, STDIN_FILENO) == -1) // Utiliser les macros
+            for (int ri = 0; ri < proc->n_redirs; ri++)
             {
-                perror("dup2 stdin");
-                _exit(1);
+                redir_op_t *op = &proc->redirs[ri];
+                if (dup2(op->fd, op->target_fd) == -1)
+                {
+                    perror("dup2 redir");
+                    _exit(1);
+                }
             }
         }
-        if (proc->stdout_fd != 1)
+        else
         {
-            if (dup2(proc->stdout_fd, STDOUT_FILENO) == -1)
+            // comportement legacy: appliquer stdin/stdout/stderr par défaut
+            if (proc->stdin_fd != 0)
             {
-                perror("dup2 stdout");
-                _exit(1);
+                if (dup2(proc->stdin_fd, STDIN_FILENO) == -1)
+                {
+                    perror("dup2 stdin");
+                    _exit(1);
+                }
             }
-        }
-        if (proc->stderr_fd != 2)
-        {
-            if (dup2(proc->stderr_fd, STDERR_FILENO) == -1)
+            if (proc->stdout_fd != 1)
             {
-                perror("dup2 stderr");
-                _exit(1);
+                if (dup2(proc->stdout_fd, STDOUT_FILENO) == -1)
+                {
+                    perror("dup2 stdout");
+                    _exit(1);
+                }
+            }
+            if (proc->stderr_fd != 2)
+            {
+                if (dup2(proc->stderr_fd, STDERR_FILENO) == -1)
+                {
+                    perror("dup2 stderr");
+                    _exit(1);
+                }
             }
         }
 

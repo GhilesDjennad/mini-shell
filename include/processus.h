@@ -16,6 +16,14 @@
 #include <time.h>
 #include <sys/types.h>
 
+/* Liste ordonnée des redirections pour appliquer dans l'ordre rencontré */
+typedef enum { REDIR_TO_FILE, REDIR_TO_FD } redir_kind_t;
+typedef struct {
+    int target_fd;      /* STDIN_FILENO(0), STDOUT_FILENO(1), STDERR_FILENO(2) */
+    redir_kind_t kind;  /* fichier ou duplication */
+    int fd;             /* si kind==REDIR_TO_FILE => opened fd; if REDIR_TO_FD => numeric fd to duplicate */
+} redir_op_t;
+
 /// Nombre maximum d'arguments
 #define MAX_ARGS 128
 /// Nombre maximum de variables d'environnement
@@ -52,6 +60,8 @@ typedef struct {
     int stdin_fd;               ///< Descripteur d'entrée standard
     int stdout_fd;              ///< Descripteur de sortie standard
     int stderr_fd;              ///< Descripteur d'erreur standard
+    redir_op_t redirs[16];    ///< operations de redirection dans l'ordre
+    int n_redirs;
     int status;                 ///< Statut de sortie
     uint8_t is_background;      ///< Background flag
     uint8_t invert;             ///< Inversion du code de retour pour le contrôle de flux

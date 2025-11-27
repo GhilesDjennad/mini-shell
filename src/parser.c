@@ -415,6 +415,9 @@ int parse_command_line(command_line_t *cmdl, const char *line)
         return -1;
     if (replace(cmdl->command_line, "2>", " 2> ", MAX_CMD_LINE) != 0)
         return -1;
+    // Supporte les formes sans espace comme ">&2" -> "> &2"
+    if (replace(cmdl->command_line, ">&", " > & ", MAX_CMD_LINE) != 0)
+        return -1;
 
     // 4. Gérer les opérateurs à 2 caractères (AVANT les simples)
     if (replace(cmdl->command_line, ">>", " >> ", MAX_CMD_LINE) != 0)
@@ -539,6 +542,17 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 return -1;
             }
 
+            if (current_proc->n_redirs >= 16)
+            {
+                fprintf(stderr, "Erreur: trop de redirections\n");
+                close(fd);
+                close_fds(cmdl);
+                return -1;
+            }
+            current_proc->redirs[current_proc->n_redirs].target_fd = STDIN_FILENO;
+            current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FILE;
+            current_proc->redirs[current_proc->n_redirs].fd = fd;
+            current_proc->n_redirs++;
             current_proc->stdin_fd = fd;
 
             // On passe au token suivant
@@ -565,6 +579,16 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
                 int fddup = atoi(&target[1]);
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDOUT_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FD;
+                current_proc->redirs[current_proc->n_redirs].fd = fddup;
+                current_proc->n_redirs++;
                 current_proc->stdout_fd = fddup;
             }
             else
@@ -586,7 +610,17 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                     return -1;
                 }
 
-                // Affecter le descripteur au stdout_fd du processus courant
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDOUT_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FILE;
+                current_proc->redirs[current_proc->n_redirs].fd = fd;
+                current_proc->n_redirs++;
                 current_proc->stdout_fd = fd;
             }
             token_index++;
@@ -608,6 +642,16 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
                 int fddup = atoi(&target[1]);
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDOUT_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FD;
+                current_proc->redirs[current_proc->n_redirs].fd = fddup;
+                current_proc->n_redirs++;
                 current_proc->stdout_fd = fddup;
             }
             else
@@ -629,7 +673,17 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                     return -1;
                 }
 
-                // Affecter le descripteur au stdout_fd du processus courant
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDOUT_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FILE;
+                current_proc->redirs[current_proc->n_redirs].fd = fd;
+                current_proc->n_redirs++;
                 current_proc->stdout_fd = fd;
             }
 
@@ -652,6 +706,16 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
                 int fddup = atoi(&target[1]);
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDERR_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FD;
+                current_proc->redirs[current_proc->n_redirs].fd = fddup;
+                current_proc->n_redirs++;
                 current_proc->stderr_fd = fddup;
             }
             else
@@ -672,6 +736,17 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                     return -1;
                 }
 
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDERR_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FILE;
+                current_proc->redirs[current_proc->n_redirs].fd = fd;
+                current_proc->n_redirs++;
                 current_proc->stderr_fd = fd;
             }
 
@@ -694,6 +769,16 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             if (target[0] == '&' && isdigit((unsigned char)target[1]))
             {
                 int fddup = atoi(&target[1]);
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDERR_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FD;
+                current_proc->redirs[current_proc->n_redirs].fd = fddup;
+                current_proc->n_redirs++;
                 current_proc->stderr_fd = fddup;
             }
             else
@@ -717,6 +802,17 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                     return -1;
                 }
 
+                if (current_proc->n_redirs >= 16)
+                {
+                    fprintf(stderr, "Erreur: trop de redirections\n");
+                    close(fd);
+                    close_fds(cmdl);
+                    return -1;
+                }
+                current_proc->redirs[current_proc->n_redirs].target_fd = STDERR_FILENO;
+                current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FILE;
+                current_proc->redirs[current_proc->n_redirs].fd = fd;
+                current_proc->n_redirs++;
                 current_proc->stderr_fd = fd;
             }
 
@@ -754,6 +850,17 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             }
 
             // Le processus actuel écrit dans le pipe (stdout -> pipefd[1])
+            if (current_proc->n_redirs >= 16)
+            {
+                close(pipefd[0]);
+                close(pipefd[1]);
+                close_fds(cmdl);
+                return -1;
+            }
+            current_proc->redirs[current_proc->n_redirs].target_fd = STDOUT_FILENO;
+            current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FILE;
+            current_proc->redirs[current_proc->n_redirs].fd = pipefd[1];
+            current_proc->n_redirs++;
             current_proc->stdout_fd = pipefd[1];
 
             // Créer le processus suivant
@@ -765,6 +872,17 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             }
 
             // Le nouveau processus lit depuis le pipe (stdin <- pipefd[0])
+            if (current_proc->n_redirs >= 16)
+            {
+                close(pipefd[0]);
+                close(pipefd[1]);
+                close_fds(cmdl);
+                return -1;
+            }
+            current_proc->redirs[current_proc->n_redirs].target_fd = STDIN_FILENO;
+            current_proc->redirs[current_proc->n_redirs].kind = REDIR_TO_FILE;
+            current_proc->redirs[current_proc->n_redirs].fd = pipefd[0];
+            current_proc->n_redirs++;
             current_proc->stdin_fd = pipefd[0];
 
             // Réinitialiser l'index des arguments
