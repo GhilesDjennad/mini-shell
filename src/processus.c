@@ -432,15 +432,21 @@ int add_fd(command_line_t *cmdl, int fd)
     if (!cmdl || fd < 0)
         return -1;
 
+    fprintf(stderr, "[DEBUG] add_fd: cmdl=%p nb_opened(before)=%d adding fd=%d\n", (void *)cmdl, cmdl->nb_opened, fd);
+
     // Vérifier si le tableau n'est pas plein
     if (cmdl->nb_opened >= MAX_CMDS * 3 + 1)
+    {
+        fprintf(stderr, "[DEBUG] add_fd: failed - table full nb_opened=%d\n", cmdl->nb_opened);
         return -1;
+    }
 
     // Ajouter le descripteur à la prochaine position libre
     cmdl->opened_descriptors[cmdl->nb_opened] = fd;
 
     // Incrémenter le compteur
     cmdl->nb_opened++;
+    fprintf(stderr, "[DEBUG] add_fd: added fd=%d nb_opened(after)=%d\n", fd, cmdl->nb_opened);
     return 0;
 }
 

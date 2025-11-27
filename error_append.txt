@@ -1,1 +1,2 @@
 ls: impossible d'accéder à 'premier': Aucun fichier ou dossier de ce nom
+abcd: command not found

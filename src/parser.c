@@ -371,7 +371,8 @@ int parse_command_line(command_line_t *cmdl, const char *line)
         return -1;
 
     // 3. Gérer les opérateurs à 3 caractères
-    if (replace(cmdl->command_line, "2>>", " 2>> ", MAX_CMD_LINE) != 0)
+    // Protect '2>>' early by using a placeholder so later replacements like "2>" don't split it.
+    if (replace(cmdl->command_line, "2>>", "__2APP__", MAX_CMD_LINE) != 0)
         return -1;
     if (replace(cmdl->command_line, "2>", " 2> ", MAX_CMD_LINE) != 0)
         return -1;
@@ -383,19 +384,25 @@ int parse_command_line(command_line_t *cmdl, const char *line)
         return -1;
     if (replace(cmdl->command_line, "&&", " && ", MAX_CMD_LINE) != 0)
         return -1;
-    /* Protect the logical OR operator '||' from being split by later single-character separation.
-       We replace it temporarily with a placeholder, handle single '|' occurrences, then restore it.
+    /* Protect certain multi-character tokens from being split by later single-character separation.
+       We replace them temporarily with placeholders, handle single-character replacements, then restore them.
     */
     if (replace(cmdl->command_line, "||", "__OR__", MAX_CMD_LINE) != 0)
         return -1;
+    if (replace(cmdl->command_line, "2>>", "__2APP__", MAX_CMD_LINE) != 0)
+        return -1;
 
     // 6. Gérer les autres opérateurs simples
-    // Handle single '|' now (safe because '||' is protected as '__OR__') so that 'ls|wc' becomes 'ls | wc'
+    // Handle single '|' now (safe because '||' is protected as '__OR__' and '2>>' as '__2APP__')
     if (replace(cmdl->command_line, "|", " | ", MAX_CMD_LINE) != 0)
         return -1;
 
     // Restore the logical OR token
     if (replace(cmdl->command_line, "__OR__", " || ", MAX_CMD_LINE) != 0)
+        return -1;
+
+    // Restore the 2>> token
+    if (replace(cmdl->command_line, "__2APP__", " 2>> ", MAX_CMD_LINE) != 0)
         return -1;
 
     // Now separate the remaining single-character operators (exclude '|')
@@ -606,7 +613,7 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             continue;
         }
 
-        // PAS BIEN
+        // BIEN
         if (strcmp(token, "2>>") == 0)
         {
             // Reprendre le même traitement que pour ">>", mais pour stderr_fd
@@ -618,7 +625,11 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 return -1;
             }
 
-            int fd = open(cmdl->tokens[token_index], O_WRONLY | O_CREAT | O_APPEND, 0644);
+            const char *filename = cmdl->tokens[token_index];
+            fprintf(stderr, "[DEBUG] parser: handling '2>>' at token_index=%d filename='%s' current_proc=%p\n",
+                    token_index, filename, (void *)current_proc);
+
+            int fd = open(filename, O_WRONLY | O_CREAT | O_APPEND, 0644);
 
             if (fd < 0)
             {
@@ -627,14 +638,18 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 return -1;
             }
 
+            fprintf(stderr, "[DEBUG] parser: open('%s') -> fd=%d\n", filename, fd);
+
             if (add_fd(cmdl, fd) != 0)
             {
+                fprintf(stderr, "[DEBUG] parser: add_fd failed for fd=%d\n", fd);
                 close(fd);
                 close_fds(cmdl);
                 return -1;
             }
 
             current_proc->stderr_fd = fd;
+            fprintf(stderr, "[DEBUG] parser: assigned current_proc->stderr_fd=%d\n", current_proc->stderr_fd);
 
             token_index++;
             continue;
@@ -709,20 +724,11 @@ int parse_command_line(command_line_t *cmdl, const char *line)
         // BIEN
         if (strcmp(token, "||") == 0)
         {
-            // 1. Terminer l'argumentation de la commande actuelle
+            // Terminer l'argumentation de la commande actuelle
             current_proc->argv[argv_index] = NULL;
 
-            
 
-            // 2. CORRECTION CRITIQUE: Assurer que le chaînage ';' n'est pas pris par défaut
-            // if (current_proc->cf)
-            //{
-            // Le processus précédent ne doit pas avoir de lien inconditionnel
-            // s'il est suivi par un opérateur conditionnel.
-            // current_proc->cf->unconditionnal_next = NULL;
-            //}
-
-            // 3. Ajouter le processus suivant avec le bon mode
+            // Ajouter le processus suivant avec le bon mode
         current_proc = add_processus(cmdl, ON_FAILURE);
 
             if (!current_proc || cmdl->num_commands > MAX_CMDS)
@@ -754,14 +760,13 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                     return -1;
                 }
 
-                // --- CES LIGNES SONT CRUCIALES POUR CONTINUER LE PARSING ---
                 argv_index = 0;
                 token_index++;
                 continue; // Retourne en haut de la boucle pour lire le token 'echo'
             }
             else
             {
-                // Le '&' est le dernier token (sleep 5 &)
+                // Le '&' est le dernier token
                 token_index++;
                 break;
             }
