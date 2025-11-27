@@ -1,0 +1,2 @@
+azerty: command not found
+wqerty: command not found

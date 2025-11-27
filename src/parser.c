@@ -626,8 +626,6 @@ int parse_command_line(command_line_t *cmdl, const char *line)
             }
 
             const char *filename = cmdl->tokens[token_index];
-            fprintf(stderr, "[DEBUG] parser: handling '2>>' at token_index=%d filename='%s' current_proc=%p\n",
-                    token_index, filename, (void *)current_proc);
 
             int fd = open(filename, O_WRONLY | O_CREAT | O_APPEND, 0644);
 
@@ -638,18 +636,15 @@ int parse_command_line(command_line_t *cmdl, const char *line)
                 return -1;
             }
 
-            fprintf(stderr, "[DEBUG] parser: open('%s') -> fd=%d\n", filename, fd);
 
             if (add_fd(cmdl, fd) != 0)
             {
-                fprintf(stderr, "[DEBUG] parser: add_fd failed for fd=%d\n", fd);
                 close(fd);
                 close_fds(cmdl);
                 return -1;
             }
 
             current_proc->stderr_fd = fd;
-            fprintf(stderr, "[DEBUG] parser: assigned current_proc->stderr_fd=%d\n", current_proc->stderr_fd);
 
             token_index++;
             continue;

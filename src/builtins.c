@@ -199,8 +199,10 @@ int builtin_pwd(processus_t* cmd) {
 int builtin_env(processus_t *cmd) {
     if (!cmd) return -1;
     
-    for (int i = 0; i < MAX_ENV && cmd->envp[i] != NULL; i++) {
-        dprintf(cmd->stdout_fd, "%s\n", cmd->envp[i]);  // 🔧 Utilise le bon descripteur
+    extern char **environ;
+    
+    for (int i = 0; environ[i] != NULL; i++) {
+        dprintf(cmd->stdout_fd, "%s\n", environ[i]);  // Affiche l'environnement global
     }
     return 0;
 }
