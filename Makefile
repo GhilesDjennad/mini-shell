@@ -17,17 +17,20 @@ EXEC ?= minishell
 ${EXEC}: ${OBJ_DIR}/main.o ${OBJ_DIR}/parser.o ${OBJ_DIR}/processus.o ${OBJ_DIR}/builtins.o
 	${CC} $^ -o $@ ${LDFLAGS}
 
-${OBJ_DIR}/main.o: ${SRC_DIR}/main.c include/parser.h include/processus.h include/builtins.h
+${OBJ_DIR}/main.o: ${SRC_DIR}/main.c include/parser.h include/processus.h include/builtins.h | ${OBJ_DIR}
 	${CC} ${CFLAGS} -c $< -o $@
 
-${OBJ_DIR}/parser.o: ${SRC_DIR}/parser.c include/parser.h include/processus.h
+${OBJ_DIR}/parser.o: ${SRC_DIR}/parser.c include/parser.h include/processus.h | ${OBJ_DIR}
 	${CC} ${CFLAGS} -c $< -o $@
 
-${OBJ_DIR}/processus.o: ${SRC_DIR}/processus.c include/processus.h include/builtins.h
+${OBJ_DIR}/processus.o: ${SRC_DIR}/processus.c include/processus.h include/builtins.h | ${OBJ_DIR}
 	${CC} ${CFLAGS} -c $< -o $@
 
-${OBJ_DIR}/builtins.o: ${SRC_DIR}/builtins.c include/builtins.h
+${OBJ_DIR}/builtins.o: ${SRC_DIR}/builtins.c include/builtins.h | ${OBJ_DIR}
 	${CC} ${CFLAGS} -c $< -o $@
+
+${OBJ_DIR}:
+	mkdir -p $@
 
 clean:
 	rm -f ${OBJ_DIR}/*.o

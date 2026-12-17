@@ -1,0 +1,16 @@
+# Compilation
+build/
+*.o
+/minishell
+
+# Documentation générée par Doxygen
+doc/html/
+doc/latex/
+
+# Fichiers créés par macOS
+.DS_Store
+._*
+
+# Éditeur
+.vscode/
+.idea/
